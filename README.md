@@ -4,7 +4,7 @@ A top-down arcade survival shooter. You are the UFO. It's Earth, year 41,207,
 and humanity grew up on stories about ships like yours. Endless waves of
 cyberpunk humans, a boss every 10 waves. Dark galaxy, gore aesthetic.
 
-**▶ Play:** https://r0ck574r.github.io/Void/
+**▶ Play:** https://henrykim-cs.github.io/Void/
 
 ## Features
 - Nine human enemy types (Slicer, Brute, Overclock, Handler, Ronin, Enforcer, Carrier, Skitter, Sniper) plus elites
@@ -27,4 +27,4 @@ cyberpunk humans, a boss every 10 waves. Dark galaxy, gore aesthetic.
 Single-file HTML5 canvas. No dependencies, no build step.
 Synthesized audio via Web Audio API.
 
-@2026 R0CK574R
+@2026 henrykim-cs

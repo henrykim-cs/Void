@@ -1,3 +1,4 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>VOID</title>
@@ -18,7 +19,12 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);user-selec
 <script>
 'use strict';
 /* ============================================================
-   VOID v1.8.1 — EYES BUILD
+   VOID v1.8.2 — PERFORMANCE BUILD
+   ------------------------------------------------------------
+   PERF: a frame-rate governor (PQ) holds 60+ fps. It lowers the canvas pixel density when
+     frames run long and raises it with headroom; on 120Hz screens it locks a steady 60 if
+     120 isn't sustainable. F toggles the FPS meter. Full-screen layers are kept to the
+     floor, decals and (when hurt) one red layer, all bilinear-filtered.
    ------------------------------------------------------------
    FACE: the ship has worried, bloodshot eyeballs (FACE, ufoEyes). Whites and irises
      are cached textures (sclTex, irisTex); the iris foreshortens as it turns. The
@@ -59,8 +65,8 @@ html,body{width:100%;height:100%;overflow:hidden;background:var(--bg);user-selec
 
 // ===================== CONFIG =====================
 const API_URL=''; // [BACKEND] e.g. 'https://void-referrals.fly.dev' (no trailing slash)
-const GAME_URL='https://r0ck574r.github.io/Void/'; // [SHARE]
-const VERSION='1.8.1',TAU=Math.PI*2,MAX_FRIENDS=50,SAVE_KEY='void_meta_v2',AUTH_KEY='void_auth_v1';
+const GAME_URL='https://henrykim-cs.github.io/Void/'; // [SHARE]
+const VERSION='1.8.2',TAU=Math.PI*2,MAX_FRIENDS=50,SAVE_KEY='void_meta_v2',AUTH_KEY='void_auth_v1';
 const RM=(()=>{try{return matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}})();
 
 // ===================== CANVAS =====================
@@ -68,7 +74,7 @@ const cvs=document.getElementById('c'),ctx=cvs.getContext('2d',{alpha:false});
 const codeIn=document.getElementById('codeIn'),linkOut=document.getElementById('linkOut'),saEl=document.getElementById('sa');
 function mkC(){const c=document.createElement('canvas');return[c,c.getContext('2d')]}
 const [bgC,bgX]=mkC(),[decC,decX]=mkC(),[vigC,vigX]=mkC(),[redC,redX]=mkC();
-let W=1,H=1,DPR=1,DECDPR=1;const SAFE={t:0,b:0,l:0,r:0};
+let W=1,H=1,DPR=1,DECDPR=1,FDPR=1,BDPR=1;const SAFE={t:0,b:0,l:0,r:0};
 const d2=(ax,ay,bx,by)=>{const dx=ax-bx,dy=ay-by;return dx*dx+dy*dy};
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const inR=(x,y,r)=>!!r&&x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h;
@@ -663,7 +669,7 @@ function setZone(z,announce){
   if(announce){bnr={text:ZN().name,sub:'Zone '+roman(z+1),t:0,dur:230,yf:.4,big:false};S.zone()}
 }
 function buildBG(){
-  bgC.width=Math.round(W*DPR);bgC.height=Math.round(H*DPR);const g=bgX;g.setTransform(DPR,0,0,DPR,0,0);
+  bgC.width=Math.round(W*BDPR);bgC.height=Math.round(H*BDPR);const g=bgX;g.setTransform(BDPR,0,0,BDPR,0,0);
   const Z=ZN();g.fillStyle=Z.base;g.fillRect(0,0,W,H);const m=Math.min(W,H);
   NEB.forEach((n,i)=>{const hue=Z.hues[i%Z.hues.length],x=n.fx*W,y=n.fy*H,r=n.fr*m,gr=g.createRadialGradient(x,y,0,x,y,r);gr.addColorStop(0,`hsla(${hue},${Z.sat}%,${Z.lit}%,${n.al*3})`);gr.addColorStop(.5,`hsla(${hue},${Z.sat*.75}%,${Z.lit/2}%,${n.al})`);gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(x-r,y-r,r*2,r*2)});
   g.save();g.translate(W/2,H/2);g.globalAlpha=.035;g.lineCap='round';
@@ -671,19 +677,20 @@ function buildBG(){
   g.globalAlpha=1;const cr=m*.16,cg=g.createRadialGradient(0,0,0,0,0,cr);cg.addColorStop(0,Z.core);cg.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=cg;g.fillRect(-cr,-cr,cr*2,cr*2);g.restore();
   const n=Math.round(W*H/2500);for(let i=0;i<n;i++){const x=Math.random()*W,y=Math.random()*H;g.fillStyle=Math.random()<.85?`rgba(255,255,255,${rnd(.1,.45)})`:`rgba(${Z.dust[0]},${Z.dust[1]},${Z.dust[2]},${rnd(.3,.7)})`;const s=Math.random()<.9?.6:1.1;g.beginPath();g.arc(x,y,s,0,TAU);g.fill()}
   drawDeck(g,Z);
+  // vignette baked into the floor once, instead of a full-screen layer blended every frame
+  const vr=Math.hypot(W,H)/2,vg2=g.createRadialGradient(W/2,H/2,vr*.35,W/2,H/2,vr);vg2.addColorStop(0,'rgba(0,0,0,0)');vg2.addColorStop(.7,'rgba(0,0,0,.35)');vg2.addColorStop(1,'rgba(0,0,0,.8)');g.fillStyle=vg2;g.fillRect(0,0,W,H);
 }
 function buildVig(){
   const w=Math.max(1,Math.round(W/2)),h=Math.max(1,Math.round(H/2)),r=Math.hypot(w,h)/2;
-  vigC.width=w;vigC.height=h;redC.width=w;redC.height=h;
-  let g=vigX.createRadialGradient(w/2,h/2,r*.35,w/2,h/2,r);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(.7,'rgba(0,0,0,.35)');g.addColorStop(1,'rgba(0,0,0,.8)');vigX.fillStyle=g;vigX.fillRect(0,0,w,h);
-  g=redX.createRadialGradient(w/2,h/2,r*.3,w/2,h/2,r);g.addColorStop(0,'rgba(120,0,0,0)');g.addColorStop(1,'rgba(200,0,0,.85)');redX.fillStyle=g;redX.fillRect(0,0,w,h);
+  vigC.width=vigC.height=1;redC.width=w;redC.height=h; // the dark vignette now lives in the floor (buildBG)
+  const g=redX.createRadialGradient(w/2,h/2,r*.3,w/2,h/2,r);g.addColorStop(0,'rgba(120,0,0,0)');g.addColorStop(1,'rgba(200,0,0,.85)');redX.fillStyle=g;redX.fillRect(0,0,w,h);
 }
 function readSafe(){try{const cs=getComputedStyle(saEl);SAFE.t=parseFloat(cs.paddingTop)||0;SAFE.r=parseFloat(cs.paddingRight)||0;SAFE.b=parseFloat(cs.paddingBottom)||0;SAFE.l=parseFloat(cs.paddingLeft)||0}catch(e){}}
 function rsz(){
-  W=Math.max(1,window.innerWidth);H=Math.max(1,window.innerHeight);DPR=Math.min(window.devicePixelRatio||1,2);readSafe();
+  W=Math.max(1,window.innerWidth);H=Math.max(1,window.innerHeight);pqDensity();readSafe();
   cvs.width=Math.round(W*DPR);cvs.height=Math.round(H*DPR);cvs.style.width=W+'px';cvs.style.height=H+'px';
   buildBG();buildVig();
-  const nd=Math.min(DPR,1.5);let tmp=null,odpr=DECDPR;
+  const nd=Math.min(BDPR,1.5);let tmp=null,odpr=DECDPR;
   if(decC.width>1&&decC.height>1){tmp=document.createElement('canvas');tmp.width=decC.width;tmp.height=decC.height;tmp.getContext('2d').drawImage(decC,0,0)}
   DECDPR=nd;decC.width=Math.ceil(W*nd);decC.height=Math.ceil(H*nd);decX.setTransform(1,0,0,1,0,0);
   if(tmp)decX.drawImage(tmp,0,0,tmp.width/odpr*nd,tmp.height/odpr*nd);
@@ -1078,12 +1085,22 @@ function drawSlams(){
     }
   }
 }
+// The banner title's glow (shadowBlur) is costly, so it is rendered once per title and reused.
+let BNC=null;
+function bannerTitle(text,fs){
+  const key=text+'|'+fs+'|'+DPR+'|'+W;if(BNC&&BNC.key===key)return BNC;
+  const str=text.split('').join('\u200a'),font=fs+'px Georgia,"Times New Roman",serif',[c,g]=mkC();
+  g.font=font;const tw=Math.min(g.measureText(str).width,W-32),w=tw+fs*2,h=fs*2.6;
+  c.width=Math.ceil(w*DPR);c.height=Math.ceil(h*DPR);g.setTransform(DPR,0,0,DPR,0,0);g.font=font;g.textAlign='center';
+  g.shadowColor='rgba(255,190,90,.6)';g.shadowBlur=16;g.fillStyle='#e2c27a';g.fillText(str,w/2,fs*1.6,W-32);
+  return BNC={key,c,w,h,ox:w/2,oy:fs*1.6};
+}
 function drawBanner(B){
   const k=B.t+AL,a=Math.max(0,Math.min(1,k/40,(B.dur-k)/50));if(a<=0)return;
   const fs=Math.round(Math.min(B.big?36:28,W/(B.big?15:17))),cy=H*B.yf,sc2=B.big?1+.05*Math.max(0,1-k/60):1;
   ctx.save();ctx.globalAlpha=a*.8;const bg=ctx.createLinearGradient(0,0,W,0);bg.addColorStop(0,'rgba(0,0,0,0)');bg.addColorStop(.5,'rgba(0,0,0,.85)');bg.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=bg;ctx.fillRect(0,cy-fs*1.5,W,fs*(B.sub?3.4:2.6));
   ctx.globalAlpha=a;ctx.translate(W/2,cy);ctx.scale(sc2,sc2);ctx.textAlign='center';ctx.font=fs+'px Georgia,"Times New Roman",serif';
-  ctx.shadowColor='rgba(255,190,90,.6)';ctx.shadowBlur=16;ctx.fillStyle='#e2c27a';ctx.fillText(B.text.split('').join(' '),0,0,W-32);ctx.shadowBlur=0;
+  {const T=bannerTitle(B.text,fs);ctx.drawImage(T.c,-T.ox,-T.oy,T.w,T.h)}
   const lw=Math.min(W*.7,520),lg=ctx.createLinearGradient(-lw/2,0,lw/2,0);lg.addColorStop(0,'rgba(226,194,122,0)');lg.addColorStop(.5,'rgba(226,194,122,.9)');lg.addColorStop(1,'rgba(226,194,122,0)');ctx.fillStyle=lg;ctx.fillRect(-lw/2,fs*.42,lw,1);
   if(B.sub){ctx.font='italic '+Math.round(fs*.45)+'px Georgia,"Times New Roman",serif';ctx.fillStyle='#a08a58';ctx.fillText(B.sub,0,fs*1.25,W-32)}
   ctx.restore();
@@ -1283,6 +1300,7 @@ document.addEventListener('keydown',e=>{
   initAudio();
   if(e.code==='Space')doPulse();
   else if(e.code==='KeyM')setMute(!A.muted);
+  else if(e.code==='KeyF'){PQ.show=!PQ.show;store.set('void_fps',PQ.show?'1':'0')}
   else if(gs==='draft'&&/^(Digit|Numpad)[123]$/.test(e.code))pickUpg(+e.code.slice(-1)-1);
   else if(e.code==='KeyP'||e.code==='Escape'){if(gs==='play')go('pause');else if(gs==='pause')go('play');else if(gs==='shop'||gs==='friends'||gs==='daily')go('menu');else if(gs==='unlock')closeUnlock()}
   else if(e.code==='KeyR'&&(gs==='over'||gs==='pause'))restartRun();
@@ -1951,7 +1969,7 @@ function drMenu(){
   btn(R.friends,'☍  FRIENDS'+(meta.friends.length?'  ('+meta.friends.length+')':''),'#0a1a14','#66ddaa');
   btn(R.sound,'SOUND: '+(A.muted?'OFF':'ON'),'#140000','#885555');
   shardCount();
-  ctx.textAlign='left';ctx.font='8px Courier New';ctx.fillStyle='#442222';ctx.fillText('v'+VERSION,12+SAFE.l,H-12-SAFE.b);ctx.textAlign='right';ctx.fillText('© 2026 R0CK574R',W-12-SAFE.r,H-12-SAFE.b);
+  ctx.textAlign='left';ctx.font='8px Courier New';ctx.fillStyle='#442222';ctx.fillText('v'+VERSION,12+SAFE.l,H-12-SAFE.b);ctx.textAlign='right';ctx.fillText('© 2026 henrykim-cs',W-12-SAFE.r,H-12-SAFE.b);
 }
 function drHeader(title,col){
   const h=HDR();ctx.fillStyle='rgba(3,0,6,.97)';ctx.fillRect(0,0,W,h);ctx.fillStyle='rgba(120,60,160,.25)';ctx.fillRect(0,h-1,W,1);
@@ -2231,7 +2249,7 @@ function drOver(){
 
 // ===================== RENDER =====================
 function render(){
-  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.setTransform(DPR,0,0,DPR,0,0);ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='low'; // bilinear: 'high' made every scaled full-screen layer bicubic
   ctx.drawImage(bgC,0,0,W,H);
   if(bgFade>0){ctx.globalAlpha=bgFade/120;ctx.drawImage(bgP,0,0,W,H);ctx.globalAlpha=1}
   drawTwinkle();
@@ -2242,28 +2260,57 @@ function render(){
     ctx.drawImage(decC,0,0,W,H);drawPools();if(gs!=='over')drawShadows();drawGibs();drawParticles();
     if(gs!=='over'){if(SLAMS.length)drawSlams();for(const e of enms)drE(e);if(boss)drBoss();drawBossBullets();drawBullets();if(pl){drawPlayer();drawBlades()}}
     drawRings();ctx.restore();
-    ctx.drawImage(vigC,0,0,W,H);
-    if(pl&&gs!=='over'&&pl.hp>0&&pl.hp<=2){ctx.globalAlpha=.22+Math.sin((fc+AL)*.09)*.1;ctx.drawImage(redC,0,0,W,H);ctx.globalAlpha=1}
-    if(hurtF>0){ctx.globalAlpha=hurtF/14*.5;ctx.drawImage(redC,0,0,W,H);ctx.globalAlpha=1}
+    // low-hull pulse and hit flash share one red layer: a single blend instead of two
+    {const a1=pl&&gs!=='over'&&pl.hp>0&&pl.hp<=2?.22+Math.sin((fc+AL)*.09)*.1:0,a2=hurtF>0?hurtF/14*.5:0,ra=1-(1-a1)*(1-a2);if(ra>.003){ctx.globalAlpha=Math.min(1,ra);ctx.drawImage(redC,0,0,W,H);ctx.globalAlpha=1}}
     if(gs==='play'){drawHUD();if(bnr)drawBanner(bnr);if(usingTouch)drawTouchUI()}
     else if(gs==='pause')drawPause();else if(gs==='revive')drawRevive();else if(gs==='ad')drawAd();else if(gs==='draft')drawDraft();else drOver();
   }else{
-    ctx.drawImage(vigC,0,0,W,H);
     if(gs==='menu')drMenu();else if(gs==='shop')drShop();else if(gs==='friends')drFriends();else if(gs==='cache')drawCacheReveal();else if(gs==='unlock')drawUnlock();else if(gs==='daily')drDaily();
   }
   if(fadeT>0){ctx.globalAlpha=(fadeT/10)*(fadeT/10)*.7;ctx.fillStyle='#000000';ctx.fillRect(0,0,W,H);ctx.globalAlpha=1}
   if(linkShown){const r=linkRect();ctx.textAlign='center';ctx.fillStyle='#88bbdd';ctx.font='9px Courier New';ctx.fillText('COPY THIS LINK  ·  TAP ANYWHERE TO CLOSE',W/2,r.y-8)}
   drawToast();
+  if(PQ.show){ctx.setTransform(DPR,0,0,DPR,0,0);ctx.globalAlpha=1;const s=Math.round(PQ.fps)+' FPS · '+DPR.toFixed(2)+'x'+(PQ.cap60?' · 60 LOCK':'');ctx.font='10px Courier New';ctx.textAlign='center';ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(W/2-80,SAFE.t+3,160,16);ctx.fillStyle='#8fe3a3';ctx.fillText(s,W/2,SAFE.t+14.5)}
+}
+
+// ===================== FRAME-RATE GOVERNOR =====================
+// Keeps the game at 60+ fps on any screen. The main canvas's pixel density (DPR) drops a level when
+// frames run long and climbs back when there's headroom; a level that failed is retried later with
+// backoff, so it never see-saws. On 120Hz screens that can't hold 120 it locks to a steady 60.
+// Press F (or open the game with ?fps) to show the meter.
+const PIXMAX=4.6e6,PQ={L:[1,.9,.8,.7,.6,.5,.42],i:0,i0:0,dts:[],bad:0,good:0,hold:1,cap60:false,fps:0,fails:[],retryAt:[],show:false};
+function pqDensity(){
+  FDPR=Math.min(window.devicePixelRatio||1,2);BDPR=Math.min(FDPR,Math.sqrt(8e6/(W*H)));
+  let i=0;while(i<PQ.L.length-1&&W*H*Math.pow(FDPR*PQ.L[i],2)>PIXMAX)i++; // start inside the pixel budget
+  PQ.i0=i;PQ.i=Math.max(PQ.i,i);DPR=Math.max(.6,FDPR*PQ.L[PQ.i]);PQ.dts.length=0;PQ.hold=1;
+}
+function pqSet(i){
+  i=Math.max(0,Math.min(PQ.L.length-1,i));const d=Math.max(.6,FDPR*PQ.L[i]);
+  if(i===PQ.i||Math.abs(d-DPR)<.01){PQ.i=i;return false}
+  PQ.i=i;DPR=d;cvs.width=Math.round(W*DPR);cvs.height=Math.round(H*DPR);return true;
+}
+function pqTick(dt){
+  if(dt>100){PQ.dts.length=0;return} // a hitch or a tab switch: start a fresh sample
+  PQ.dts.push(dt);if(PQ.dts.length<30)return;
+  const fps=1000*PQ.dts.length/PQ.dts.reduce((a,b)=>a+b,0),fast=PQ.dts.slice().sort((a,b)=>a-b)[3]<10.5;PQ.dts.length=0;PQ.fps=fps;
+  if(PQ.hold>0){PQ.hold--;return}
+  const now=performance.now();
+  // a high-refresh screen we can't fill: a steady 60 beats a jittery 80
+  if(!PQ.cap60&&fast&&fps<100){PQ.cap60=true;PQ.bad=PQ.good=0;PQ.hold=1;return}
+  if(fps<55){PQ.good=0;if(++PQ.bad>=2){PQ.bad=0;const from=PQ.i;if(pqSet(PQ.i+1)){const f=PQ.fails[from]=(PQ.fails[from]||0)+1;PQ.retryAt[from]=now+15000*Math.pow(2,f-1);PQ.hold=1}}}
+  else{PQ.bad=0;if(fps>=(PQ.cap60?58.5:57)&&PQ.i>0&&now>=(PQ.retryAt[PQ.i-1]||0)){if(++PQ.good>=8){PQ.good=0;pqSet(PQ.i-1);PQ.hold=1}}else PQ.good=0}
 }
 
 // ===================== LOOP / BOOT =====================
 const STEP=1000/60;let last=0,acc=0;
 function frame(ts){
   requestAnimationFrame(frame);
-  if(!last)last=ts;let dt=ts-last;last=ts;if(dt>250)dt=250;acc+=dt;
+  if(!last)last=ts;let dt=ts-last;
+  if(PQ.cap60&&dt<12.5)return; // locked to 60 on a fast screen: skip this vsync
+  last=ts;if(dt>250)dt=250;acc+=dt;
   let n=0;while(acc>=STEP&&n<5){update();acc-=STEP;n++}if(n>=5)acc=0;
   AL=interp?Math.min(1,acc/STEP):1;
-  render();
+  render();pqTick(dt);
 }
 function boot(){
   let src=null;
@@ -2277,5 +2324,8 @@ function boot(){
   applyParams();saveMeta();ready=true;
   netSync();
 }
+PQ.show=store.get('void_fps')==='1'||/[?&]fps\b/.test(location.search);
 buildTextures();buildSprites();buildHumans();rsz();requestAnimationFrame(frame);boot();
 </script>
+
+</body></html>
